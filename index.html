@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Accept the Roll</title>
+<meta name="claude:search" content="Starts with a four-step how-to-play card. A push-your-luck dice music game. Hold to shake a glass die, release to throw it with real 3D physics; every safe roll stacks a new layer onto a looping track and adds a glowing ring on the floor, a bust shatters the die and turns the track into a glitch remix, and cashing out seals the track as a code you can send.">
+<style>
+/* VOICE: cold, quiet, expensive; a record sleeve for a game of chance
+   IDEA: the screen is an LP back cover: title, tracklist (the 8 layers), one glass die on black
+   PICTURE: three.js scene, glass die, bloom rings that pulse on each layer's hits
+   COLOUR and TYPE: near-black, frost white, one alarm red; Instrument Serif italic + Geist / Geist Mono
+   LAYOUT: wordmark top left, odds top right, tracklist left edge, actions bottom centre */
+:root{color-scheme:dark;--bg:#05070a;--ink:#eef3fa;--dim:#7a8493;--faint:#3a424e;--ice:#cfe6ff;--red:#ff3b5c;--serif:"Instrument Serif",Georgia,serif;--sans:"Geist",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+.hud{position:fixed;pointer-events:none}
+.mark{top:28px;left:max(4vw,20px)}
+.mark h1{margin:0;font:italic 400 clamp(38px,5.4vw,64px)/.9 var(--serif);letter-spacing:-.01em}
+.mark p{margin:10px 0 0;font:400 12px/1.4 var(--mono);color:var(--dim)}
+.odds{top:30px;right:max(4vw,20px);text-align:right}
+.odds span{font:400 12px var(--mono);color:var(--dim)}
+.odds b{display:block;font:italic 400 clamp(40px,5vw,60px)/1 var(--serif);font-variant-numeric:tabular-nums;transition:color .3s}
+.odds.hot b{color:var(--red)}
+.tracks{left:max(4vw,20px);top:50%;transform:translateY(-50%);margin:0;padding:0;list-style:none;font:400 12px/2.1 var(--mono);color:var(--faint);counter-reset:t}
+.tracks li{counter-increment:t;display:flex;gap:14px;transition:color .3s}
+.tracks li::before{content:"A" counter(t);width:22px}
+.tracks li.on{color:var(--ink)}
+.tracks li.next{color:var(--dim)}
+.tracks.wreck li.on{color:var(--red)}
+.msg{left:0;right:0;bottom:108px;text-align:center;padding:0 20px;font:italic 400 clamp(20px,2.2vw,26px)/1.25 var(--serif);color:var(--ice);min-height:32px;text-wrap:balance}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:16px 20px 30px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+button{font:500 14px/1 var(--sans);letter-spacing:.01em;min-height:48px;padding:0 24px;border-radius:999px;border:1px solid #ffffff22;background:#ffffff0a;color:var(--ink);cursor:pointer;backdrop-filter:blur(10px);transition:background .2s,border-color .2s}
+button:hover:not(:disabled){border-color:#ffffff55}
+button:focus-visible{outline:1px solid var(--ice);outline-offset:3px}
+button.main{background:var(--ink);color:#05070a;border-color:var(--ink);min-width:190px}
+button:disabled{opacity:.3;cursor:default}
+.help{position:fixed;right:max(4vw,20px);bottom:34px;min-height:40px;width:40px;padding:0;font:italic 20px var(--serif)}
+.seal{position:fixed;inset:0;display:none;place-items:center;background:#05070ad9;backdrop-filter:blur(14px);padding:20px;z-index:5}
+.seal.on{display:grid}
+.card{max-width:440px;width:100%;padding:8px;text-align:left}
+.card h2{margin:0 0 14px;font:italic 400 clamp(44px,8vw,64px)/.95 var(--serif)}
+.card p{color:var(--dim);margin:0 0 22px;font-size:15px}
+.rules{list-style:none;margin:0 0 28px;padding:0;border-top:1px solid #ffffff1a}
+.rules li{display:grid;grid-template-columns:44px 1fr;padding:14px 0;border-bottom:1px solid #ffffff1a;font-size:16px;line-height:1.4}
+.rules li i{font:italic 26px/1 var(--serif);color:var(--ice)}
+.rules li em{font-style:normal;color:var(--red)}
+.code{font:500 24px/1 var(--mono);letter-spacing:.04em;padding:18px 0;border-top:1px solid #ffffff1a;border-bottom:1px solid #ffffff1a;margin-bottom:22px;overflow-wrap:anywhere;user-select:all}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+input{font:500 16px var(--mono);min-height:50px;border:0;border-bottom:1px solid #ffffff33;background:transparent;color:var(--ink);padding:0 2px;width:100%;margin-bottom:22px;text-transform:uppercase;outline:none}
+input:focus{border-color:var(--ice)}
+.boot{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);font:italic 22px var(--serif);pointer-events:none}
+@media(max-width:640px){.tracks{display:none}.msg{bottom:100px}.mark{top:20px}.odds{top:22px}.help{bottom:auto;top:110px}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap">
+</head>
+<body>
+<div id="stage"></div>
+<div class="boot" id="boot">setting the table…</div>
+<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE</p></div>
+<div class="hud odds" id="odds"><span>chance to break</span><b id="pct">17%</b></div>
+<ol class="hud tracks" id="tracks"></ol>
+<div class="hud msg" id="msg">Hold to shake. Let go to throw.</div>
+<div class="bar">
+  <button class="main" id="rollBtn">Hold to roll</button>
+  <button id="cashBtn" disabled>Stop &amp; seal</button>
+  <button id="loadBtn">Open a gift</button>
+</div>
+<button class="help" id="helpBtn" aria-label="How to play">?</button>
+
+<div class="seal on" id="intro"><div class="card">
+  <h2>Accept the Roll</h2>
+  <ol class="rules">
+    <li><i>1</i><span>Hold to shake the die. Let go to throw.</span></li>
+    <li><i>2</i><span>Every roll adds a new layer to your song.</span></li>
+    <li><i>3</i><span>Roll a <em>1</em> and it breaks. After four layers, <em>2</em> breaks it too.</span></li>
+    <li><i>4</i><span>Stop whenever you like. Seal the song and send it as a gift.</span></li>
+  </ol>
+  <div class="row"><button class="main" id="startBtn">Play · sound on</button></div>
+</div></div>
+
+<div class="seal" id="seal"><div class="card">
+  <h2 id="sealT">Sealed.</h2>
+  <p>Send this code to someone. They hear what you built, then decide whether to risk one more roll.</p>
+  <div class="code" id="code">DYCE</div>
+  <div class="row"><button class="main" id="copyBtn">Copy code</button><button id="againBtn">New song</button></div>
+</div></div>
+<div class="seal" id="load"><div class="card">
+  <h2>Open a gift</h2>
+  <p>Paste the code someone sent you.</p>
+  <input id="codeIn" placeholder="DYCE-35264" autocomplete="off">
+  <div class="row"><button class="main" id="openBtn">Open</button><button id="closeBtn">Cancel</button></div>
+</div></div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "cannon-es":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ===== 1. Settings you may change =====
+const MODEL_URL = 'Dice_Pearl.glb';   // Psychea's Blender die
+// which number sits on each side of the die, in the model's own axes
+const FACES = { px:1, nx:6, py:4, ny:3, pz:5, nz:2 };
+const MAX = 8;
+const NAMES = ['kick','hats','bass','clap','pad','arp','lead','sky'];
+
+// ===== 2. Game state =====
+let rolls = [], state = 'idle', face = 1, holdStart = 0, shakeAmt = 0, still = 0, settleT0 = 0;
+const hits = new Array(MAX).fill(-9);
+const $ = id => document.getElementById(id);
+const bustFaces = () => rolls.length >= 4 ? [1,2] : [1];
+
+// ===== 3. Sound (placeholder synths, to be swapped for DYCE samples) =====
+let ac, master, lp, step = 0, nextT = 0, timer = null, glitch = false;
+const BPM = 118, S16 = 60 / BPM / 4;
+const PROG = [45, 41, 48, 43];         // A F C G (midi roots)
+const mtof = m => 440 * 2 ** ((m - 69) / 12);
+function initAudio(){
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  const comp = ac.createDynamicsCompressor();
+  lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000;
+  master = ac.createGain(); master.gain.value = .8;
+  master.connect(lp).connect(comp).connect(ac.destination);
+  nextT = ac.currentTime + .05;
+  timer = setInterval(sched, 25);
+}
+function tone(type, f, t, d, g, cut){
+  const o = ac.createOscillator(), a = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f * (glitch ? .5 : 1), t);
+  a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(g, t + .005);
+  a.gain.exponentialRampToValueAtTime(.0001, t + d);
+  let out = a;
+  if (cut){ const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = cut; a.connect(fl); out = fl; }
+  o.connect(a); out.connect(master); o.start(t); o.stop(t + d + .05);
+  return o;
+}
+let nbuf;
+function noise(t, d, g, hp){
+  if (!nbuf){ nbuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const x = nbuf.getChannelData(0); for (let i=0;i<x.length;i++) x[i] = Math.random()*2-1; }
+  const s = ac.createBufferSource(), a = ac.createGain(), f = ac.createBiquadFilter();
+  s.buffer = nbuf; f.type = 'highpass'; f.frequency.value = hp;
+  a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.0001, t + d);
+  s.connect(f).connect(a).connect(master); s.start(t); s.stop(t + d + .05);
+}
+// each layer: play(stepInBar, bar, time, variant) -> true if it hit
+const L = [
+  (s,b,t,v)=>{ if (s%4) return; const o = tone('sine',150,t,.35,1); o.frequency.exponentialRampToValueAtTime(42,t+.12); return 1; },
+  (s,b,t,v)=>{ const pat = v>3 ? s%2===0 : s%4===2; if (!pat) return; noise(t,.05,.25,7000); return 1; },
+  (s,b,t,v)=>{ const p=[[0,3,6,10],[0,6,8,14],[0,2,4,6,8,10,12,14],[0,3,8,11],[0,7,10]][v%5]; if(!p.includes(s)) return; tone('sawtooth',mtof(PROG[b%4]-12+(s>8&&v>4?12:0)),t,S16*2,.35,600); return 1; },
+  (s,b,t,v)=>{ if (s!==4 && s!==12 && !(v>4&&s===15)) return; noise(t,.18,.5,1200); return 1; },
+  (s,b,t,v)=>{ if (s!==0) return; [0,3+(b%4===1?1:0),7,v>3?10:12].forEach(i=>tone('triangle',mtof(PROG[b%4]+12+i),t,S16*15,.09,2500)); return 1; },
+  (s,b,t,v)=>{ if (s%2) return; const ch=[0,3,7,12,15,12,7,3]; tone('square',mtof(PROG[b%4]+24+ch[(s/2+v)%8]),t,S16*1.5,.05,3000); return 1; },
+  (s,b,t,v)=>{ const mel=[[0,,,7,,5,,3],[12,,10,,7,,,5],[7,,,10,12,,10,]][v%3]; const n = mel[(s/2|0)%8]; if (s%2||n===undefined) return; const o = tone('triangle',mtof(57+12+n),t,S16*3,.12); return 1; },
+  (s,b,t,v)=>{ if (s!==0 || b%2) return; tone('sine',mtof(PROG[b%4]+36),t,S16*30,.05); noise(t,S16*16,.05,4000); return 1; },
+];
+function sched(){
+  while (nextT < ac.currentTime + .12){
+    let s = step % 16, b = (step / 16) | 0;
+    if (glitch && Math.random() < .35) s = (s - 1 - (Math.random()*3|0) + 16) % 16;  // stutter
+    if (state !== 'idle' || rolls.length){
+      rolls.forEach((v,i)=>{ if (glitch && Math.random() < .25) return; if (L[i](s,b,nextT,v)) { const at = nextT; setTimeout(()=>hits[i]=performance.now(), (at-ac.currentTime)*1000); } });
+    }
+    if (state === 'shaking') { if (Math.random() < .25 + shakeAmt*.6) noise(nextT, .03, .12, 3000); }
+    nextT += S16; step++;
+  }
+}
+function rattleHit(){ if (ac) noise(ac.currentTime, .04, .3, 2000); }
+
+
+// ===== 4. Three.js scene =====
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070a);
+scene.fog = new THREE.Fog(0x05070a, 9, 22);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .6;
+const camera = new THREE.PerspectiveCamera(38, 1, .1, 100);
+const key = new THREE.DirectionalLight(0xdfefff, 2.2);
+key.position.set(3, 9, 4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
+Object.assign(key.shadow.camera, { left:-5, right:5, top:5, bottom:-5 });
+scene.add(key, new THREE.AmbientLight(0x223344, .6));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0x080b10, roughness: .32, metalness: .4 }));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+
+// rings: one per layer, lying on the floor
+const ICE = new THREE.Color(0xbfe0ff), RED = new THREE.Color(0xff3b5c);
+const rings = NAMES.map((n, i) => {
+  const r = 1.25 + i*.34;
+  const m = new THREE.Mesh(new THREE.RingGeometry(r, r + .025, 160),
+    new THREE.MeshBasicMaterial({ color: ICE, transparent: true, opacity: 0, side: THREE.DoubleSide, toneMapped: false }));
+  m.rotation.x = -Math.PI/2; m.position.y = .01; scene.add(m); return m;
+});
+
+// the die: placeholder glass cube with glowing pips (replaced by the .glb when given)
+const glass = new THREE.MeshPhysicalMaterial({ color: 0xd8ecff, transmission: 1, thickness: .9, roughness: .06, ior: 1.45, iridescence: .3, clearcoat: 1 });
+const pipMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+const die = new THREE.Group(); scene.add(die);
+function placeholderDie(){
+  const box = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 5, .14), glass);
+  box.castShadow = true; die.add(box);
+  const P = {1:[[0,0]],2:[[-1,-1],[1,1]],3:[[-1,-1],[0,0],[1,1]],4:[[-1,-1],[1,-1],[-1,1],[1,1]],5:[[-1,-1],[1,-1],[0,0],[-1,1],[1,1]],6:[[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]};
+  const AX = { px:[1,0,0], nx:[-1,0,0], py:[0,1,0], ny:[0,-1,0], pz:[0,0,1], nz:[0,0,-1] };
+  const g = new THREE.SphereGeometry(.07, 16, 12);
+  for (const k in FACES){
+    const n = new THREE.Vector3(...AX[k]);
+    const u = Math.abs(n.y) > .5 ? new THREE.Vector3(1,0,0) : new THREE.Vector3(0,1,0);
+    const v = new THREE.Vector3().crossVectors(n, u);
+    P[FACES[k]].forEach(([a, b]) => {
+      const p = new THREE.Mesh(g, pipMat);
+      p.position.copy(n).multiplyScalar(.47).addScaledVector(u, a*.25).addScaledVector(v, b*.25);
+      p.scale.setScalar(1); die.add(p);
+    });
+  }
+}
+placeholderDie();
+if (MODEL_URL) new GLTFLoader().load(MODEL_URL, gltf => {
+  const m = gltf.scene, drop = [];
+  m.traverse(o => { if (o.isMesh){ o.geometry.computeBoundingBox(); const z = o.geometry.boundingBox.getSize(new THREE.Vector3()); if (Math.max(z.x, z.y, z.z) > 5) drop.push(o); } });
+  drop.forEach(o => o.removeFromParent());   // remove the backdrop "Paper" plane
+  const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3());
+  m.scale.setScalar(1 / Math.max(size.x, size.y, size.z));
+  m.position.sub(bb.getCenter(new THREE.Vector3()).multiplyScalar(m.scale.x));
+  m.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  die.clear(); die.add(m);
+});
+
+// shards for the bust
+const shardGeo = new THREE.TetrahedronGeometry(.12);
+let shards = [];
+function shatter(){
+  die.visible = false;
+  for (let i = 0; i < 60; i++){
+    const s = new THREE.Mesh(shardGeo, i % 3 ? glass : new THREE.MeshBasicMaterial({ color: RED, toneMapped: false }));
+    s.position.copy(die.position).add(new THREE.Vector3().randomDirection().multiplyScalar(.3));
+    s.userData.v = new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random()*6); s.userData.v.y = Math.abs(s.userData.v.y) + 2;
+    s.userData.w = new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(10);
+    s.scale.setScalar(.4 + Math.random()*1.4); scene.add(s); shards.push(s);
+  }
+}
+function clearShards(){ shards.forEach(s => scene.remove(s)); shards = []; die.visible = true; }
+
+// bloom makes the rings and pips glow
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .9, .5, .2);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+function fit(){
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h); composer.setSize(w, h);
+  camera.aspect = w / h; const d = w < h ? 13 : 9.5;           // pull back on tall phones
+  camera.position.set(0, d*.78, d*.62); camera.lookAt(0, 0, -.2); camera.updateProjectionMatrix();
+}
+addEventListener('resize', fit); fit();
+
+// ===== 5. Physics =====
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -32, 0) });
+world.allowSleep = true;
+const mat = new CANNON.Material(), contact = new CANNON.ContactMaterial(mat, mat, { friction: .3, restitution: .38 });
+world.addContactMaterial(contact);
+const ground = new CANNON.Body({ mass: 0, material: mat, shape: new CANNON.Plane() });
+ground.quaternion.setFromEuler(-Math.PI/2, 0, 0); world.addBody(ground);
+[[0,0,-1,0],[0,0,1,Math.PI],[-1,0,0,Math.PI/2],[1,0,0,-Math.PI/2]].forEach(([x,_,z,ry]) => {
+  const w = new CANNON.Body({ mass: 0, material: mat, shape: new CANNON.Plane() });
+  w.position.set(x*3.3, 0, z*2.8); w.quaternion.setFromEuler(0, ry, 0); world.addBody(w);
+});
+const body = new CANNON.Body({ mass: 1, material: mat, shape: new CANNON.Box(new CANNON.Vec3(.5,.5,.5)), position: new CANNON.Vec3(0, .5, 0), sleepSpeedLimit: .08 });
+body.linearDamping = .1; body.angularDamping = .12; world.addBody(body);
+body.addEventListener('collide', e => {
+  const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+  if (ac && v > 1.2) noise(ac.currentTime, .05, Math.min(.5, v*.05), 1800);
+});
+function topFace(){
+  const AX = { px:[1,0,0], nx:[-1,0,0], py:[0,1,0], ny:[0,-1,0], pz:[0,0,1], nz:[0,0,-1] };
+  let best = null, by = -2;
+  for (const k in AX){ const y = body.quaternion.vmult(new CANNON.Vec3(...AX[k])).y; if (y > by){ by = y; best = k; } }
+  return { n: FACES[best], flat: by > .9 };
+}
+
+// ===== 6. Game flow =====
+function setMsg(t){ $('msg').textContent = t; }
+function updateUI(){
+  const bf = bustFaces();
+  $('pct').textContent = Math.round(bf.length/6*100) + '%';
+  $('odds').classList.toggle('hot', bf.length > 1);
+  $('tracks').innerHTML = NAMES.map((n,i)=>`<li class="${i<rolls.length?'on':(i===rolls.length?'next':'')}">${n}${i<rolls.length?' · '+rolls[i]:''}</li>`).join('');
+  $('tracks').classList.toggle('wreck', glitch);
+  $('cashBtn').disabled = !(rolls.length && (state === 'idle' || state === 'bust' || state === 'full'));
+  $('rollBtn').disabled = state === 'rolling' || state === 'full';
+  $('rollBtn').textContent = state === 'bust' ? 'Start over' : 'Hold to roll';
+}
+function pressStart(e){
+  if (e && e.cancelable) e.preventDefault();
+  initAudio(); if (ac.state === 'suspended') ac.resume();
+  if (state === 'bust'){ reset(); return; }
+  if (state !== 'idle') return;
+  state = 'shaking'; holdStart = performance.now(); body.wakeUp(); setMsg('Shaking…'); updateUI();
+}
+function pressEnd(){
+  if (state !== 'shaking') return;
+  state = 'rolling'; still = 0; settleT0 = performance.now();
+  const power = 6 + shakeAmt*8, a = Math.random()*Math.PI*2;
+  body.velocity.set(Math.cos(a)*power*.6, 4 + shakeAmt*4, Math.sin(a)*power*.4);
+  body.angularVelocity.set((Math.random()-.5)*30, (Math.random()-.5)*30, (Math.random()-.5)*30);
+  body.wakeUp(); updateUI(); setMsg('');
+}
+function land(r){
+  face = r;
+  if (bustFaces().includes(r)){
+    state = 'bust'; glitch = true; shatter(); noise(ac.currentTime, .9, .9, 200);
+    lp.frequency.setTargetAtTime(900, ac.currentTime, .3);
+    setMsg(`Rolled ${r}. It broke, but it still plays. Accept the roll, then make something of it.`);
+  } else {
+    rolls.push(r);
+    if (rolls.length >= MAX){ state = 'full'; setMsg('Eight layers. Nothing left to risk. Seal it.'); }
+    else { state = 'idle'; setMsg(`Rolled ${r}. +${NAMES[rolls.length-1]}. ${rolls.length >= 3 ? 'One more?' : 'Keep going.'}`); }
+  }
+  updateUI();
+}
+function reset(){
+  rolls = []; glitch = false; state = 'idle'; clearShards();
+  body.position.set(0, .5, 0); body.velocity.setZero(); body.angularVelocity.setZero();
+  if (lp) lp.frequency.setTargetAtTime(18000, ac.currentTime, .1);
+  setMsg('Hold to shake. Let go to throw.'); updateUI();
+}
+const encode = () => 'DYCE-' + (glitch ? 'X' : '') + rolls.join('');
+function cash(){
+  $('code').textContent = encode();
+  $('sealT').textContent = glitch ? 'Sealed the wreck.' : `Sealed at ${rolls.length}.`;
+  $('seal').classList.add('on'); state = 'sealed';
+  try { history.replaceState(null, '', '#' + encode()); } catch(e){}
+}
+function openCode(c){
+  const m = /^DYCE-(X?)([2-6]{1,8})$/i.exec((c || '').trim().toUpperCase());
+  if (!m){ setMsg('That code did not open. It looks like DYCE-35264.'); return false; }
+  initAudio(); clearShards();
+  rolls = m[2].split('').map(Number); glitch = !!m[1];
+  state = glitch ? 'bust' : (rolls.length >= MAX ? 'full' : 'idle');
+  if (glitch) die.visible = false;
+  lp.frequency.value = glitch ? 900 : 18000;
+  setMsg(glitch ? 'Someone sent you their wreck. Listen, then start your own.'
+               : `Someone stopped at ${rolls.length} layers and sent it to you. Will you risk it?`);
+  updateUI(); return true;
+}
+
+// ===== 7. Input =====
+$('rollBtn').addEventListener('pointerdown', pressStart);
+stage.addEventListener('pointerdown', e => { if (!document.querySelector('.seal.on')) pressStart(e); });
+addEventListener('pointerup', pressEnd); addEventListener('pointercancel', pressEnd);
+addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && !document.querySelector('.seal.on')){ e.preventDefault(); pressStart(); } });
+addEventListener('keyup', e => { if (e.code === 'Space') pressEnd(); });
+$('cashBtn').onclick = cash;
+$('startBtn').onclick = () => { $('intro').classList.remove('on'); initAudio(); if (ac.state === 'suspended') ac.resume(); };
+$('helpBtn').onclick = () => $('intro').classList.add('on');
+$('againBtn').onclick = () => { $('seal').classList.remove('on'); reset(); };
+$('copyBtn').onclick = async () => { try { await navigator.clipboard.writeText($('code').textContent); $('copyBtn').textContent = 'Copied'; } catch(e){ $('copyBtn').textContent = 'Select it above'; } setTimeout(() => $('copyBtn').textContent = 'Copy code', 1500); };
+$('loadBtn').onclick = () => { $('load').classList.add('on'); $('codeIn').focus(); };
+$('closeBtn').onclick = () => $('load').classList.remove('on');
+$('openBtn').onclick = () => { if (openCode($('codeIn').value)) $('load').classList.remove('on'); };
+if (location.hash.length > 5){
+  const c = location.hash.slice(1); setMsg('A track was sent to you. Tap anywhere to hear it.');
+  const once = () => { openCode(c); removeEventListener('pointerdown', once, true); }; addEventListener('pointerdown', once, true);
+}
+
+// ===== 8. Every frame =====
+const clock = new THREE.Clock();
+function frame(){
+  const dt = Math.min(clock.getDelta(), 1/30), now = performance.now();
+  if (state === 'shaking'){
+    shakeAmt = Math.min(1, (now - holdStart)/1500);
+    const j = .15 + shakeAmt*.35;
+    body.position.set(Math.sin(now*.04)*j, 2.2 + Math.sin(now*.031)*j, Math.cos(now*.05)*j*.6);
+    body.velocity.setZero(); body.angularVelocity.set(8+shakeAmt*20, 6, 10);
+  }
+  world.step(1/60, dt, 3);
+  if (state === 'rolling'){
+    const slow = body.velocity.length() < .08 && body.angularVelocity.length() < .1;
+    still = slow ? still + dt : 0;
+    if (still > .3 || now - settleT0 > 5000){
+      const t = topFace();
+      if (t.flat) land(t.n); else { body.velocity.set(0, 3, 0); body.angularVelocity.set(4, 0, 4); still = 0; settleT0 = now; }
+    }
+  }
+  die.position.copy(body.position); die.quaternion.copy(body.quaternion);
+  rings.forEach((m, i) => {
+    const on = i < rolls.length, p = on ? Math.max(0, 1 - (now - hits[i]) / 250) : 0;
+    m.material.color.copy(glitch ? RED : ICE);
+    m.material.opacity += ((on ? .25 + p*.75 : 0) - m.material.opacity) * .3;
+    m.scale.setScalar(1 + p*.03 + (glitch && on ? (Math.random() - .5)*.04 : 0));
+  });
+  shards.forEach(s => { s.userData.v.y -= 20*dt; s.position.addScaledVector(s.userData.v, dt);
+    if (s.position.y < .05){ s.position.y = .05; s.userData.v.multiplyScalar(.5); s.userData.v.y *= -.3; }
+    s.rotation.x += s.userData.w.x*dt; s.rotation.y += s.userData.w.y*dt; });
+  bloom.strength = glitch ? 1.3 : .9;
+  composer.render();
+  requestAnimationFrame(frame);
+}
+$('boot').remove(); updateUI(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
