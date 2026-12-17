@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Accept the Roll</title>
 <meta name="claude:search" content="Starts with a four-step how-to-play card. A push-your-luck dice music game. Hold to shake a glass die, release to throw it with real 3D physics; every safe roll stacks a new layer onto a looping track and adds a glowing ring on the floor, a bust shatters the die and turns the track into a glitch remix, and cashing out seals the track as a code you can send.">
 <style>
@@ -31,8 +31,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);ov
 .tracks li.on{color:var(--ink)}
 .tracks li.next{color:var(--dim)}
 .tracks.wreck li.on{color:var(--red)}
-.msg{left:0;right:0;bottom:108px;text-align:center;padding:0 20px;font:italic 400 clamp(20px,2.2vw,26px)/1.25 var(--serif);color:var(--ice);min-height:32px;text-wrap:balance}
-.bar{position:fixed;left:0;right:0;bottom:0;padding:16px 20px 30px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.dock{position:fixed;left:0;right:0;bottom:0;padding:0 20px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:18px;pointer-events:none}
+.msg{text-align:center;max-width:640px;font:italic 400 clamp(20px,2.2vw,26px)/1.25 var(--serif);color:var(--ice);min-height:32px;text-wrap:balance}
+.bar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;pointer-events:auto}
 button{font:500 14px/1 var(--sans);letter-spacing:.01em;min-height:48px;padding:0 24px;border-radius:999px;border:1px solid #ffffff22;background:#ffffff0a;color:var(--ink);cursor:pointer;backdrop-filter:blur(10px);transition:background .2s,border-color .2s}
 button:hover:not(:disabled){border-color:#ffffff55}
 button:focus-visible{outline:1px solid var(--ice);outline-offset:3px}
@@ -53,21 +54,37 @@ button:disabled{opacity:.3;cursor:default}
 input{font:500 16px var(--mono);min-height:50px;border:0;border-bottom:1px solid #ffffff33;background:transparent;color:var(--ink);padding:0 2px;width:100%;margin-bottom:22px;text-transform:uppercase;outline:none}
 input:focus{border-color:var(--ice)}
 .boot{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);font:italic 22px var(--serif);pointer-events:none}
-@media(max-width:640px){.tracks{display:none}.msg{bottom:100px}.mark{top:20px}.odds{top:22px}.help{bottom:auto;top:110px}}
+@media(max-width:640px){
+  .mark{top:calc(18px + env(safe-area-inset-top))}.mark h1{font-size:34px}.mark p{margin-top:6px}
+  .odds{top:calc(20px + env(safe-area-inset-top))}.odds b{font-size:34px}.odds span{font-size:11px}
+  .tracks{top:auto;left:16px;right:16px;bottom:calc(236px + env(safe-area-inset-bottom));transform:none;display:flex;justify-content:space-between;gap:4px;line-height:1.2;font-size:10px}
+  .tracks li{flex:1;flex-direction:column;align-items:center;gap:2px;padding-top:8px;border-top:2px solid #ffffff14;text-align:center}
+  .tracks li.on{border-color:var(--ice)}.tracks.wreck li.on{border-color:var(--red)}
+  .tracks li::before{width:auto}
+  .dock{padding:0 16px calc(20px + env(safe-area-inset-bottom));gap:14px}
+  .msg{font-size:18px;min-height:70px;display:flex;align-items:flex-end;justify-content:center}
+  .bar{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+  .bar .main{grid-column:1/-1;min-width:0;min-height:54px}
+  .bar button{width:100%;padding:0 12px}
+  .help{right:16px;bottom:auto;top:calc(92px + env(safe-area-inset-top));width:36px;min-height:36px;font-size:17px}
+  .card h2{font-size:42px}
+}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap">
 </head>
 <body>
 <div id="stage"></div>
 <div class="boot" id="boot">setting the table…</div>
-<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE · v6</p></div>
+<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE · v7</p></div>
 <div class="hud odds" id="odds"><span>chance to break</span><b id="pct">17%</b></div>
 <ol class="hud tracks" id="tracks"></ol>
-<div class="hud msg" id="msg">Hold to shake. Let go to throw.</div>
+<div class="dock">
+<div class="msg" id="msg">Hold to shake. Let go to throw.</div>
 <div class="bar">
   <button class="main" id="rollBtn">Hold to roll</button>
   <button id="cashBtn" disabled>Stop &amp; seal</button>
   <button id="loadBtn">Open a gift</button>
+</div>
 </div>
 <button class="help" id="helpBtn" aria-label="How to play">?</button>
 
@@ -312,7 +329,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .55, .4, .85);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 function fit(){
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h); composer.setSize(w, h);
-  camera.aspect = w / h; const d = w < h ? 13 : 9.5;           // pull back on tall phones
+  camera.aspect = w / h; const d = w < h ? 11.5 : 9.5;           // pull back on tall phones
   camera.position.set(0, d*.78, d*.62); camera.lookAt(0, 0, -.2); camera.updateProjectionMatrix();
 }
 addEventListener('resize', fit); fit();
