@@ -11,7 +11,7 @@
    PICTURE: three.js scene, glass die, bloom rings that pulse on each layer's hits
    COLOUR and TYPE: near-black, frost white, one alarm red; Instrument Serif italic + Geist / Geist Mono
    LAYOUT: wordmark top left, odds top right, tracklist left edge, actions bottom centre */
-:root{color-scheme:dark;--bg:#05070a;--ink:#eef3fa;--dim:#7a8493;--faint:#3a424e;--ice:#cfe6ff;--red:#ff3b5c;--serif:"Instrument Serif",Georgia,serif;--sans:"Geist",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,monospace}
+:root{color-scheme:dark;--bg:#05070a;--ink:#eef3fa;--dim:#7a8493;--faint:#3a424e;--ice:#cfe6ff;--red:#b9a8ff;--serif:"Instrument Serif",Georgia,serif;--sans:"Geist",system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,monospace}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
@@ -60,7 +60,7 @@ input:focus{border-color:var(--ice)}
 <body>
 <div id="stage"></div>
 <div class="boot" id="boot">setting the table…</div>
-<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE</p></div>
+<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE · v6</p></div>
 <div class="hud odds" id="odds"><span>chance to break</span><b id="pct">17%</b></div>
 <ol class="hud tracks" id="tracks"></ol>
 <div class="hud msg" id="msg">Hold to shake. Let go to throw.</div>
@@ -207,7 +207,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
 floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
 
 // rings: one per layer, lying on the floor
-const ICE = new THREE.Color(0xbfe0ff), RED = new THREE.Color(0xff3b5c);
+const ICE = new THREE.Color(0xbfe0ff), RED = new THREE.Color(0xb9a8ff);
 const rings = NAMES.map((n, i) => {
   const r = 1.25 + i*.34;
   const m = new THREE.Mesh(new THREE.RingGeometry(r, r + .025, 160),
@@ -216,8 +216,8 @@ const rings = NAMES.map((n, i) => {
 });
 
 // the die: placeholder glass cube with glowing pips (replaced by the .glb when given)
-const glass = new THREE.MeshPhysicalMaterial({ color: 0xd8ecff, transmission: 1, thickness: .9, roughness: .06, ior: 1.45, iridescence: .3, clearcoat: 1 });
-const pipMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+const glass = new THREE.MeshPhysicalMaterial({ color: 0x9a90ea, transmission: .45, thickness: 1.2, roughness: .3, ior: 1.45, iridescence: .3, clearcoat: 1 });
+const pipMat = new THREE.MeshStandardMaterial({ color: 0xf6f3ff, roughness: .3 });
 const die = new THREE.Group(); scene.add(die);
 function placeholderDie(){
   const box = new THREE.Mesh(new RoundedBoxGeometry(1, 1, 1, 5, .14), glass);
@@ -244,24 +244,59 @@ if (MODEL_URL) new GLTFLoader().load(MODEL_URL, gltf => {
   const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3());
   m.scale.setScalar(1 / Math.max(size.x, size.y, size.z));
   m.position.sub(bb.getCenter(new THREE.Vector3()).multiplyScalar(m.scale.x));
+  // smoky nacre texture painted in code (stands in for the Blender procedural nodes)
+  function smoke(base, seedN){
+    const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d');
+    x.fillStyle = base; x.fillRect(0, 0, 1024, 1024);
+    x.filter = 'blur(28px)';                                   // big soft clouds
+    for (let i = 0; i < 26; i++){ x.globalAlpha = .12 + Math.random()*.14; x.fillStyle = i % 2 ? '#eae6ff' : '#2e2f8f';
+      x.beginPath(); x.ellipse(Math.random()*1024, Math.random()*1024, 60 + Math.random()*180, 30 + Math.random()*90, Math.random()*3, 0, 7); x.fill(); }
+    for (let pass = 0; pass < 2; pass++){                      // thin smoke wisps, blurred then sharp
+      x.filter = pass ? 'blur(1.5px)' : 'blur(6px)';
+      for (let i = 0; i < seedN; i++){
+        x.strokeStyle = '#f4f2ff'; x.globalAlpha = pass ? .18 + Math.random()*.25 : .1 + Math.random()*.15;
+        x.lineWidth = pass ? 2 + Math.random()*4 : 14 + Math.random()*26;
+        let px = Math.random()*1024, py = Math.random()*1024; x.beginPath(); x.moveTo(px, py);
+        for (let k = 0; k < 4; k++){ const nx = px + (Math.random()-.5)*420, ny = py + (Math.random()-.5)*420;
+          x.bezierCurveTo(px + (Math.random()-.5)*300, py + (Math.random()-.5)*300, nx + (Math.random()-.5)*300, ny + (Math.random()-.5)*300, nx, ny); px = nx; py = ny; }
+        x.stroke();
+      }
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+  // box-project UVs so the smoke wraps the rounded shell (the shell has no UVs of its own)
+  function boxUV(geo){
+    const P = geo.attributes.position, N = geo.attributes.normal, uv = new Float32Array(P.count*2);
+    for (let i = 0; i < P.count; i++){
+      const ax = Math.abs(N.getX(i)), ay = Math.abs(N.getY(i)), az = Math.abs(N.getZ(i));
+      const [u, v] = ax > ay && ax > az ? [P.getZ(i), P.getY(i)] : ay > az ? [P.getX(i), P.getZ(i)] : [P.getX(i), P.getY(i)];
+      uv[i*2] = u*.45 + .5; uv[i*2+1] = v*.45 + .5;
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+  // indigo resin shell with smoke suspended in it
+  const shell = new THREE.MeshPhysicalMaterial({ map: smoke('#4a4dbf', 45), roughness: .1, metalness: 0, transmission: .5, thickness: 1, ior: 1.5,
+    attenuationColor: new THREE.Color(0x4547c0), attenuationDistance: 1.6, clearcoat: 1, clearcoatRoughness: .05 });
+  // lighter lavender inner cube, also smoky, seen through the shell
+  const core = new THREE.MeshPhysicalMaterial({ map: smoke('#7f82e6', 35), roughness: .35, sheen: .6, sheenColor: new THREE.Color(0xe4e2ff) });
+  const pip = new THREE.MeshPhysicalMaterial({ color: 0xbdbce8, roughness: .2, clearcoat: 1, iridescence: .4, iridescenceIOR: 1.4 });
   m.traverse(o => { if (!o.isMesh) return; o.castShadow = true;
-    const mt = o.material, n = mt.name || '';
-    if (/nacre/i.test(n)){ mt.color.set(0x8a7fd6); mt.emissive.set(0x6a5fc0); mt.emissiveIntensity = .12; mt.metalness = .2; }
-    else if (/Iris/i.test(n)){ mt.color.set(0x8f88e6); mt.transmission = .55; mt.thickness = .8; mt.roughness = .28;
-      mt.attenuationColor = new THREE.Color(0x6f63d8); mt.attenuationDistance = .9; mt.sheen = .6; mt.sheenColor = new THREE.Color(0xe8d8ff); mt.iridescence = .35; }
-    else if (/Moonstone/i.test(n)){ mt.color.set(0xf4f1ff); mt.metalness = .1; mt.roughness = .2; }
-    if (mt.emissive && !/nacre/i.test(n)) mt.emissiveIntensity = 0;
+    const n = (o.material && o.material.name) || '';
+    if (!/Moonstone|nacre/i.test(n)) boxUV(o.geometry);
+    o.material = /Moonstone/i.test(n) ? pip : /nacre/i.test(n) ? core : shell;   // brand-new materials: no emissive anywhere
   });
   die.clear(); die.add(m);
 });
 
 // shards for the bust
 const shardGeo = new THREE.TetrahedronGeometry(.12);
+const shardA = new THREE.MeshPhysicalMaterial({ color: 0x9a90ea, roughness: .3, clearcoat: .8 });
+const shardB = new THREE.MeshPhysicalMaterial({ color: 0xf6f3ff, roughness: .25, clearcoat: 1 });
 let shards = [];
 function shatter(){
   die.visible = false;
   for (let i = 0; i < 60; i++){
-    const s = new THREE.Mesh(shardGeo, i % 3 ? glass : new THREE.MeshBasicMaterial({ color: RED, toneMapped: false }));
+    const s = new THREE.Mesh(shardGeo, i % 3 ? shardA : shardB);
     s.position.copy(die.position).add(new THREE.Vector3().randomDirection().multiplyScalar(.3));
     s.userData.v = new THREE.Vector3().randomDirection().multiplyScalar(2 + Math.random()*6); s.userData.v.y = Math.abs(s.userData.v.y) + 2;
     s.userData.w = new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(10);
@@ -420,8 +455,7 @@ function frame(){
   shards.forEach(s => { s.userData.v.y -= 20*dt; s.position.addScaledVector(s.userData.v, dt);
     if (s.position.y < .05){ s.position.y = .05; s.userData.v.multiplyScalar(.5); s.userData.v.y *= -.3; }
     s.rotation.x += s.userData.w.x*dt; s.rotation.y += s.userData.w.y*dt; });
-  bloom.strength = glitch ? .9 : .55;
-  composer.render();
+  renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 $('boot').remove(); updateUI(); requestAnimationFrame(frame);
