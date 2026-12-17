@@ -188,7 +188,7 @@ function rattleHit(){ if (ac) noise(ac.currentTime, .04, .3, 2000); }
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .85;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
@@ -196,7 +196,7 @@ scene.background = new THREE.Color(0x05070a);
 scene.fog = new THREE.Fog(0x05070a, 9, 22);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
-scene.environmentIntensity = .6;
+scene.environmentIntensity = .9;
 const camera = new THREE.PerspectiveCamera(38, 1, .1, 100);
 const key = new THREE.DirectionalLight(0xdfefff, 2.2);
 key.position.set(3, 9, 4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
@@ -244,7 +244,14 @@ if (MODEL_URL) new GLTFLoader().load(MODEL_URL, gltf => {
   const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3());
   m.scale.setScalar(1 / Math.max(size.x, size.y, size.z));
   m.position.sub(bb.getCenter(new THREE.Vector3()).multiplyScalar(m.scale.x));
-  m.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  m.traverse(o => { if (!o.isMesh) return; o.castShadow = true;
+    const mt = o.material, n = mt.name || '';
+    if (/nacre/i.test(n)){ mt.color.set(0x8a7fd6); mt.emissive.set(0x6a5fc0); mt.emissiveIntensity = .12; mt.metalness = .2; }
+    else if (/Iris/i.test(n)){ mt.color.set(0x8f88e6); mt.transmission = .55; mt.thickness = .8; mt.roughness = .28;
+      mt.attenuationColor = new THREE.Color(0x6f63d8); mt.attenuationDistance = .9; mt.sheen = .6; mt.sheenColor = new THREE.Color(0xe8d8ff); mt.iridescence = .35; }
+    else if (/Moonstone/i.test(n)){ mt.color.set(0xf4f1ff); mt.metalness = .1; mt.roughness = .2; }
+    if (mt.emissive && !/nacre/i.test(n)) mt.emissiveIntensity = 0;
+  });
   die.clear(); die.add(m);
 });
 
@@ -266,7 +273,7 @@ function clearShards(){ shards.forEach(s => scene.remove(s)); shards = []; die.v
 // bloom makes the rings and pips glow
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .9, .5, .2);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .55, .4, .85);
 composer.addPass(bloom); composer.addPass(new OutputPass());
 function fit(){
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h); composer.setSize(w, h);
@@ -413,7 +420,7 @@ function frame(){
   shards.forEach(s => { s.userData.v.y -= 20*dt; s.position.addScaledVector(s.userData.v, dt);
     if (s.position.y < .05){ s.position.y = .05; s.userData.v.multiplyScalar(.5); s.userData.v.y *= -.3; }
     s.rotation.x += s.userData.w.x*dt; s.rotation.y += s.userData.w.y*dt; });
-  bloom.strength = glitch ? 1.3 : .9;
+  bloom.strength = glitch ? .9 : .55;
   composer.render();
   requestAnimationFrame(frame);
 }
