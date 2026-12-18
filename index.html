@@ -75,7 +75,7 @@ input:focus{border-color:var(--ice)}
 <body>
 <div id="stage"></div>
 <div class="boot" id="boot">setting the table…</div>
-<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE · v9</p></div>
+<div class="hud mark"><h1>Accept the Roll</h1><p>By Psychea DYCE · v10</p><p id="song"></p></div>
 <div class="hud odds" id="odds"><span>chance to break</span><b id="pct">17%</b></div>
 <ol class="hud tracks" id="tracks"></ol>
 <div class="dock">
@@ -108,7 +108,7 @@ input:focus{border-color:var(--ice)}
 <div class="seal" id="load"><div class="card">
   <h2>Open a gift</h2>
   <p>Paste the code someone sent you.</p>
-  <input id="codeIn" placeholder="DYCE-35264" autocomplete="off">
+  <input id="codeIn" placeholder="DYCE-AM35264" autocomplete="off">
   <div class="row"><button class="main" id="openBtn">Open</button><button id="closeBtn">Cancel</button></div>
 </div></div>
 
@@ -143,14 +143,36 @@ const hits = new Array(MAX).fill(-9);
 const $ = id => document.getElementById(id);
 const bustFaces = () => rolls.length >= 4 ? [1,2] : [1];
 
-// ===== 3. Sound: late-night ambient electronica, 84 BPM, D minor =====
+// ===== 3. Sound: late-night ambient electronica =====
+// Every song has a KEY and a PROGRESSION (picked at random, saved in the share code),
+// and every layer has 5 versions: the face you rolled (2..6) picks which one you get.
 let ac, master, lp, rev, dly, step = 0, nextT = 0, timer = null, glitch = false;
-const BPM = 84, S16 = 60 / BPM / 4;
-const mtof = m => 440 * 2 ** ((m - 69) / 12);
-// four chords: Dm9, Bbmaj7, Gm9, A7(b9 colour) ; bass roots below
-const CH = [[50,53,57,60,64],[46,50,53,57,62],[43,46,50,53,57],[45,49,52,55,58]];
-const ROOT = [38, 34, 31, 33];
-const PENT = [62,65,67,69,72,74,77];                         // D minor pentatonic for the vocal chop
+const KEYS = [['D',0],['C',-2],['F',3],['G',5],['A',-5],['E',2]];          // minor keys, as shifts from D
+const PROGS = [
+  { name:'Nocturne',  bpm:84, ch:[[50,53,57,60,64],[46,50,53,57,62],[43,46,50,53,57],[45,49,52,55,58]], root:[38,34,31,33] }, // Dm9 Bbmaj7 Gm9 A7
+  { name:'Drift',     bpm:78, ch:[[50,53,57,60,64],[48,53,57,60,64],[48,52,55,62,64],[46,50,53,57,62]], root:[38,41,36,34] }, // Dm9 Fmaj7 Cadd9 Bbmaj7
+  { name:'Afterglow', bpm:90, ch:[[46,50,53,57,62],[48,52,55,57,64],[45,48,52,55,60],[50,53,57,60,64]], root:[34,36,33,38] }, // Bbmaj7 C6 Am7 Dm9
+  { name:'Undertow',  bpm:72, ch:[[50,53,57,60,64],[43,46,50,53,57],[50,53,57,60,64],[45,50,52,55,59]], root:[38,31,38,33] }, // Dm9 Gm9 Dm9 A7sus
+];
+const PENT = [62,65,67,69,72,74,77];
+let keyI = 0, progI = 0, TR = 0, P = PROGS[0], S16 = 60 / 84 / 4;
+function setSong(k, p){
+  keyI = k; progI = p; TR = KEYS[k][1]; P = PROGS[p]; S16 = 60 / P.bpm / 4;
+  if (dly) dly.delayTime.setTargetAtTime(S16*3, ac.currentTime, .05);
+  const el = document.getElementById('song'); if (el) el.textContent = `${KEYS[k][0]} minor · ${P.name} · ${P.bpm} bpm`;
+}
+function newSong(){ setSong(Math.random()*KEYS.length|0, Math.random()*PROGS.length|0); }
+const hz = m => 440 * 2 ** ((m + TR - 69) / 12);              // midi -> Hz, in this song's key
+const VN = [                                                 // names of the 5 versions per layer (face 2..6)
+  ['soft','deep','skip','roll','pulse'],
+  ['brush','shaker','open','ghost','tick'],
+  ['sub','reese','pluck','keys','slide'],
+  ['air','rim','clap','swell','snap'],
+  ['rhodes','stabs','strum','organ','glass'],
+  ['bells','spiral','marimba','kalimba','fall'],
+  ['ah','oo','whistle','flute','ee'],
+  ['haze','shimmer','rain','tape','choir'],
+];
 function initAudio(){
   if (ac) return;
   ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -158,22 +180,21 @@ function initAudio(){
   lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000;
   master = ac.createGain(); master.gain.value = .9;
   master.connect(lp).connect(comp).connect(ac.destination);
-  // reverb: generated 3.5 s impulse, dark tail
   rev = ac.createConvolver(); const len = ac.sampleRate*3.5, ir = ac.createBuffer(2, len, ac.sampleRate);
-  for (let c = 0; c < 2; c++){ const d = ir.getChannelData(c); let lpS = 0;
-    for (let i = 0; i < len; i++){ lpS = lpS*.6 + (Math.random()*2-1)*.4; d[i] = lpS * (1 - i/len) ** 2.6; } }
+  for (let c = 0; c < 2; c++){ const d = ir.getChannelData(c); let s = 0;
+    for (let i = 0; i < len; i++){ s = s*.6 + (Math.random()*2-1)*.4; d[i] = s * (1 - i/len) ** 2.6; } }
   rev.buffer = ir; const rg = ac.createGain(); rg.gain.value = .55; rev.connect(rg).connect(master);
-  // dotted-eighth delay with darkening feedback
   dly = ac.createDelay(2); dly.delayTime.value = S16*3; const fb = ac.createGain(); fb.gain.value = .38;
   const df = ac.createBiquadFilter(); df.type = 'lowpass'; df.frequency.value = 1800;
   dly.connect(df).connect(fb).connect(dly); df.connect(rev); const dg = ac.createGain(); dg.gain.value = .5; df.connect(dg).connect(master);
-  nextT = ac.currentTime + .05;
-  timer = setInterval(sched, 25);
+  nextT = ac.currentTime + .05; timer = setInterval(sched, 25);
 }
-// one voice: oscillator -> filter -> envelope -> dry / reverb / delay
-function voice({ type = 'sine', f, t, a = .005, d, g, cut = 20000, q = .7, bp, wet = 0, echo = 0, det = 0 }){
-  const o = ac.createOscillator(), e = ac.createGain(), fl = ac.createBiquadFilter();
-  o.type = type; o.frequency.setValueAtTime(f * (glitch ? .5 : 1), t); o.detune.value = det;
+// one voice: oscillator -> filter -> envelope -> dry / reverb / delay (optional vibrato)
+function voice({ type = 'sine', f, t, a = .005, d, g, cut = 20000, q = .7, bp, wet = 0, echo = 0, det = 0, vib = 0, glide = 0 }){
+  const o = ac.createOscillator(), e = ac.createGain(), fl = ac.createBiquadFilter(), k = glitch ? .5 : 1;
+  o.type = type; o.frequency.setValueAtTime(f * k * (glide ? .75 : 1), t); if (glide) o.frequency.exponentialRampToValueAtTime(f * k, t + glide);
+  o.detune.value = det;
+  if (vib){ const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 5.2; lg.gain.value = vib; l.connect(lg).connect(o.detune); l.start(t); l.stop(t + a + d + .1); }
   fl.type = bp ? 'bandpass' : 'lowpass'; fl.frequency.value = bp || cut; fl.Q.value = q;
   e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + a); e.gain.exponentialRampToValueAtTime(.0001, t + a + d);
   o.connect(fl).connect(e); e.connect(master);
@@ -181,66 +202,105 @@ function voice({ type = 'sine', f, t, a = .005, d, g, cut = 20000, q = .7, bp, w
   if (echo){ const w = ac.createGain(); w.gain.value = echo; e.connect(w).connect(dly); }
   o.start(t); o.stop(t + a + d + .1); return o;
 }
-// Rhodes-ish electric piano: FM, the bell fades faster than the body
-function rhodes(m, t, d, g){
-  const f = mtof(m) * (glitch ? .5 : 1), c = ac.createOscillator(), mo = ac.createOscillator(), mg = ac.createGain(), e = ac.createGain(), w = ac.createGain();
+function rhodes(f, t, d, g, wet = .35){
+  f *= glitch ? .5 : 1;
+  const c = ac.createOscillator(), mo = ac.createOscillator(), mg = ac.createGain(), e = ac.createGain(), w = ac.createGain();
   c.frequency.value = f; mo.frequency.value = f; mg.gain.setValueAtTime(f*1.6, t); mg.gain.exponentialRampToValueAtTime(f*.05, t + .5);
   mo.connect(mg).connect(c.frequency);
   e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + .008); e.gain.exponentialRampToValueAtTime(.0001, t + d);
-  c.connect(e).connect(master); w.gain.value = .35; e.connect(w).connect(rev);
+  c.connect(e).connect(master); w.gain.value = wet; e.connect(w).connect(rev);
   c.start(t); mo.start(t); c.stop(t + d + .1); mo.stop(t + d + .1);
 }
 let nbuf;
 function noise(t, d, g, hp, opt = {}){
   if (!nbuf){ nbuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const x = nbuf.getChannelData(0); for (let i=0;i<x.length;i++) x[i] = Math.random()*2-1; }
   const s = ac.createBufferSource(), a = ac.createGain(), f = ac.createBiquadFilter();
-  s.buffer = nbuf; f.type = opt.bp ? 'bandpass' : 'highpass'; f.frequency.value = opt.bp || hp; if (opt.bp) f.Q.value = 1.2;
-  a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.0001, t + d);
+  s.buffer = nbuf; f.type = opt.bp ? 'bandpass' : 'highpass'; f.frequency.value = opt.bp || hp; if (opt.bp) f.Q.value = opt.q || 1.2;
+  if (opt.atk){ a.gain.setValueAtTime(.0001, t); a.gain.exponentialRampToValueAtTime(g, t + opt.atk); a.gain.exponentialRampToValueAtTime(.0001, t + opt.atk + d); }
+  else { a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.0001, t + d); }
   s.connect(f).connect(a).connect(master);
   if (opt.wet){ const w = ac.createGain(); w.gain.value = opt.wet; a.connect(w).connect(rev); }
-  s.start(t, Math.random()*.5); s.stop(t + d + .05);
+  if (opt.echo){ const w = ac.createGain(); w.gain.value = opt.echo; a.connect(w).connect(dly); }
+  s.start(t, Math.random()*.5); s.stop(t + (opt.atk || 0) + d + .05);
 }
-// each layer: (stepInBar, bar, time, variant) -> true if it played
+const FORM = { ah:[[750,.5],[1150,.3]], oo:[[320,.6],[870,.25]], ee:[[290,.5],[2300,.25]] };
+function sing(vow, m, t, d, g){ FORM[vow].forEach(([fq, gg]) => voice({ type: 'sawtooth', f: hz(m), t, a: .03, d, g: gg*g, bp: fq, q: 6, wet: .7, echo: .5, det: 6, vib: 12 })); }
+// each layer: (stepInBar, bar, time, version 0..4) -> true if it played
 const L = [
-  // A1 kick: soft, round, half-time
-  (s,b,t,v)=>{ const pat = v > 4 ? [0,7,10] : [0,10]; if (!pat.includes(s)) return;
-    const o = voice({ f: 110, t, d: .45, g: .9, cut: 400 }); o.frequency.exponentialRampToValueAtTime(42 * (glitch ? .5 : 1), t + .09); return 1; },
-  // A2 hats: brushed, swung, ghost notes
-  (s,b,t,v)=>{ const on = s % 4 === 2 || (v > 3 && s % 2 === 1 && Math.random() < .5); if (!on) return;
-    noise(t, s % 4 === 2 ? .07 : .03, s % 4 === 2 ? .12 : .05, 7500, { wet: .15 }); return 1; },
-  // A3 bass: warm sub, long notes on the chord root
-  (s,b,t,v)=>{ const pat = [[0],[0,11],[0,6,11],[0,14],[0,8]][v % 5]; if (!pat.includes(s)) return;
-    const r = ROOT[b % 4] + (s === 6 || s === 14 ? 7 : 0);
-    voice({ f: mtof(r), t, a: .02, d: S16*6, g: .55, cut: 260 }); voice({ type: 'triangle', f: mtof(r + 12), t, a: .02, d: S16*3, g: .08, cut: 700 }); return 1; },
-  // A4 snare: airy rim + noise, washed in reverb
-  (s,b,t,v)=>{ if (s !== 8 && !(v > 4 && s === 15 && b % 2)) return;
-    noise(t, .22, .32, 0, { bp: 1900, wet: .9 }); voice({ type: 'triangle', f: 330, t, d: .05, g: .12, cut: 2000 }); return 1; },
-  // A5 keys: Rhodes chord, pushed a 16th early on bar 2 and 4 for feel
-  (s,b,t,v)=>{ if (s !== 0 && !(s === 10 && v > 3)) return; const ch = CH[b % 4];
-    ch.forEach((m, i) => rhodes(m, t + i*.012, s ? 1.2 : 3.2, s ? .05 : .085)); return 1; },
-  // A6 bells: soft plucks through the delay
-  (s,b,t,v)=>{ if (s % 4 !== 3 && s !== 0) return; const ch = CH[b % 4], m = ch[(s/4 + v + b) % ch.length | 0] + 12;
-    voice({ f: mtof(m), t, d: .5, g: .05, echo: .6, wet: .3 }); voice({ f: mtof(m)*3, t, d: .15, g: .015, echo: .4 }); return 1; },
-  // A7 vocal chop: sawtooth through an "ah" formant, sparse melody
-  (s,b,t,v)=>{ const mel = [[0,6,10],[2,8],[0,3,10,13]][v % 3]; if (!mel.includes(s)) return;
-    const m = PENT[(s + b*3 + v) % PENT.length];
-    [[750, .5],[1150, .3]].forEach(([fq, gg]) => voice({ type: 'sawtooth', f: mtof(m), t, a: .03, d: S16*2.5, g: gg*.12, bp: fq, q: 6, wet: .7, echo: .5, det: 6 })); return 1; },
-  // A8 sky: slow detuned pad + vinyl crackle, every two bars
-  (s,b,t,v)=>{ if (s === 0 && b % 2 === 0){ CH[b % 4].slice(1, 4).forEach(m => [-9, 9].forEach(dt => voice({ type: 'sawtooth', f: mtof(m + 12), t, a: 1.4, d: S16*28, g: .018, cut: 1100, wet: .8, det: dt }))); }
-    if (Math.random() < .35) noise(t + Math.random()*S16, .008, .06 + Math.random()*.08, 2500); return s === 0; },
+  // A1 kick
+  (s,b,t,x)=>{ const pat = [[0,10],[0,10],[0,3,10],[0,7,10,13],[0,4,8,12]][x]; if (!pat.includes(s)) return;
+    const o = voice({ f: x === 1 ? 85 : 115, t, d: x === 1 ? .7 : .42, g: x === 4 ? .7 : .9, cut: 400 });
+    o.frequency.exponentialRampToValueAtTime((x === 1 ? 34 : 44) * (glitch ? .5 : 1), t + .1); return 1; },
+  // A2 hats
+  (s,b,t,x)=>{
+    if (x === 0){ if (s % 4 !== 2) return; noise(t, .07, .12, 7500, { wet: .15 }); return 1; }
+    if (x === 1){ noise(t, .04, s % 2 ? .035 : .06, 0, { bp: 6000, q: .8 }); return s % 4 === 2; }
+    if (x === 2){ if (s % 4 === 2) noise(t, .05, .08, 8000); if (s === 6 || s === 14){ noise(t, .35, .07, 6500, { wet: .3 }); return 1; } return s % 4 === 2; }
+    if (x === 3){ if (s % 4 === 2 || Math.random() < .3){ noise(t, .03, s % 4 === 2 ? .1 : .035, 9000, { echo: .3 }); return s % 4 === 2; } return; }
+    if (s % 2) return; voice({ type: 'square', f: 3400, t, d: .03, g: .015, bp: 5000, q: 2, echo: .2 }); return s % 4 === 0; },
+  // A3 bass
+  (s,b,t,x)=>{ const pat = [[0,11],[0,8],[0,3,6,11,14],[0,10],[0,7,12]][x]; if (!pat.includes(s)) return;
+    const r = P.root[b % 4] + (x === 2 && (s === 6 || s === 14) ? 12 : 0), f = hz(r);
+    if (x === 0) voice({ f, t, a: .02, d: S16*6, g: .6, cut: 240 });
+    if (x === 1){ voice({ type: 'sawtooth', f, t, a: .04, d: S16*7, g: .14, cut: 380, det: -14 }); voice({ type: 'sawtooth', f, t, a: .04, d: S16*7, g: .14, cut: 380, det: 14 }); voice({ f, t, d: S16*6, g: .35, cut: 200 }); }
+    if (x === 2){ voice({ type: 'triangle', f: f*2, t, d: S16*1.4, g: .22, cut: 900 }); voice({ f, t, d: S16*2, g: .4, cut: 200 }); }
+    if (x === 3){ rhodes(f*2, t, S16*5, .14, .1); voice({ f, t, d: S16*5, g: .35, cut: 200 }); }
+    if (x === 4) voice({ type: 'triangle', f, t, a: .02, d: S16*5, g: .45, cut: 320, glide: .12 });
+    return 1; },
+  // A4 snare
+  (s,b,t,x)=>{ if (s !== 8 && !(x === 2 && s === 15 && b % 2)) return;
+    if (x === 0){ noise(t, .22, .32, 0, { bp: 1900, wet: .9 }); voice({ type: 'triangle', f: 330, t, d: .05, g: .12, cut: 2000 }); }
+    if (x === 1){ voice({ type: 'triangle', f: 820, t, d: .04, g: .2, cut: 3000 }); noise(t, .05, .2, 0, { bp: 3200, wet: .5 }); }
+    if (x === 2){ [0, .012, .026].forEach(o => noise(t + o, .09, .3, 0, { bp: 1400, q: 1.8, wet: .6 })); }
+    if (x === 3){ noise(t - S16*4, .12, .28, 0, { bp: 2400, atk: S16*4, wet: .8 }); }
+    if (x === 4){ noise(t, .06, .35, 4200, { wet: 1, echo: .4 }); }
+    return 1; },
+  // A5 keys
+  (s,b,t,x)=>{ const ch = P.ch[b % 4];
+    if (x === 0){ if (s !== 0 && s !== 10) return; ch.forEach((m, i) => rhodes(hz(m), t + i*.012, s ? 1.2 : 3.2, s ? .05 : .085)); return 1; }
+    if (x === 1){ if (![0,3,6,10].includes(s)) return; ch.slice(1).forEach(m => rhodes(hz(m), t, .35, .055, .2)); return 1; }
+    if (x === 2){ if (s !== 0) return; ch.forEach((m, i) => rhodes(hz(m + 12*(i > 2)), t + i*.11, 3, .065, .5)); return 1; }
+    if (x === 3){ if (s !== 0) return; ch.forEach(m => [1, 2].forEach(h => voice({ f: hz(m)*h, t, a: .3, d: S16*15, g: h === 1 ? .035 : .012, wet: .4 }))); return 1; }
+    if (s !== 0 && s !== 8) return; ch.forEach(m => voice({ type: 'triangle', f: hz(m + 24), t, a: .01, d: 1.4, g: .02, echo: .5, wet: .4 })); return 1; },
+  // A6 arp
+  (s,b,t,x)=>{ const ch = P.ch[b % 4];
+    if (x === 0){ if (s % 4 !== 3 && s !== 0) return; const m = ch[(s/4 + b) % ch.length | 0] + 12; voice({ f: hz(m), t, d: .5, g: .05, echo: .6, wet: .3 }); voice({ f: hz(m)*3, t, d: .15, g: .015, echo: .4 }); return 1; }
+    if (x === 1){ const m = ch[s % ch.length] + 12 + 12*(s > 7); voice({ f: hz(m), t, d: .18, g: .03, echo: .45 }); return s % 4 === 0; }
+    if (x === 2){ if (![0,2,3,6,8,11,14].includes(s)) return; const m = ch[(s*3) % ch.length]; voice({ type: 'triangle', f: hz(m), t, d: .16, g: .1, cut: 2500 }); voice({ f: hz(m)*4, t, d: .03, g: .02 }); return 1; }
+    if (x === 3){ if (s % 3) return; const m = ch[(s/3 + b) % ch.length | 0] + 12; const o = voice({ f: hz(m), t, d: .9, g: .06, wet: .4 }); o.frequency.setValueAtTime(hz(m)*1.02*(glitch?.5:1), t); o.frequency.exponentialRampToValueAtTime(hz(m)*(glitch?.5:1), t + .04); return 1; }
+    if (s % 2) return; const m = ch[ch.length - 1 - (s/2 % ch.length)] + 12; voice({ type: 'sawtooth', f: hz(m), t, d: .22, g: .025, cut: 1400, echo: .5 }); return s % 4 === 0; },
+  // A7 lead
+  (s,b,t,x)=>{ const mel = [[0,6,10],[2,8,12],[0,3,10,13],[4,7,14],[0,8,11]][x]; if (!mel.includes(s)) return;
+    const m = PENT[(s + b*3 + x) % PENT.length];
+    if (x === 0) sing('ah', m, t, S16*2.5, .12);
+    if (x === 1) sing('oo', m - 12, t, S16*3, .16);
+    if (x === 2) voice({ f: hz(m + 12), t, a: .05, d: S16*3, g: .045, vib: 20, wet: .6, echo: .4 });
+    if (x === 3){ voice({ type: 'triangle', f: hz(m), t, a: .06, d: S16*3, g: .07, cut: 2400, vib: 10, wet: .5, echo: .3 }); noise(t, .12, .03, 0, { bp: hz(m)*2, q: 4 }); }
+    if (x === 4) sing('ee', m, t, S16*2, .1);
+    return 1; },
+  // A8 sky
+  (s,b,t,x)=>{ const ch = P.ch[b % 4];
+    if (x === 0 && s === 0 && b % 2 === 0) ch.slice(1, 4).forEach(m => [-9, 9].forEach(dt => voice({ type: 'sawtooth', f: hz(m + 12), t, a: 1.4, d: S16*28, g: .018, cut: 1100, wet: .8, det: dt })));
+    if (x === 1 && s % 4 === 0) voice({ f: hz(ch[(s/4 + b) % ch.length | 0] + 36), t, a: .2, d: 1.2, g: .012, wet: 1, echo: .6 });
+    if (x === 2 && Math.random() < .6) noise(t + Math.random()*S16, .02, .04 + Math.random()*.05, 0, { bp: 2000 + Math.random()*4000, q: 3, wet: .3 });
+    if (x === 3 && s === 0) ch.slice(0, 3).forEach(m => voice({ type: 'triangle', f: hz(m + 12), t, a: .8, d: S16*14, g: .03, cut: 1600, vib: 25, wet: .6 }));
+    if (x === 4 && s === 0 && b % 2 === 0) ch.slice(1, 4).forEach(m => sing('ah', m - TR + TR, t, S16*26, .05));
+    if (x !== 2 && Math.random() < .3) noise(t + Math.random()*S16, .008, .05 + Math.random()*.06, 2500);
+    return s === 0; },
 ];
 function sched(){
   while (nextT < ac.currentTime + .12){
     let s = step % 16, b = (step / 16) | 0;
-    if (glitch && Math.random() < .35) s = (s - 1 - (Math.random()*3|0) + 16) % 16;  // stutter
-    const t = nextT + (s % 2 ? S16*.16 : 0);                                         // swing
+    if (glitch && Math.random() < .35) s = (s - 1 - (Math.random()*3|0) + 16) % 16;
+    const t = nextT + (s % 2 ? S16*.16 : 0);
     if (state !== 'idle' || rolls.length){
-      rolls.forEach((v,i)=>{ if (glitch && Math.random() < .25) return; if (L[i](s,b,t,v)) { setTimeout(()=>hits[i]=performance.now(), Math.max(0,(t-ac.currentTime)*1000)); } });
+      rolls.forEach((v,i)=>{ if (glitch && Math.random() < .25) return; if (L[i](s,b,t,v - 2)) setTimeout(()=>hits[i]=performance.now(), Math.max(0,(t-ac.currentTime)*1000)); });
     }
-    if (state === 'shaking') { if (Math.random() < .25 + shakeAmt*.6) noise(nextT, .03, .1, 3000); }
+    if (state === 'shaking' && Math.random() < .25 + shakeAmt*.6) noise(nextT, .03, .1, 3000);
     nextT += S16; step++;
   }
 }
+newSong();
 function rattleHit(){ if (ac) noise(ac.currentTime, .04, .3, 2000); }
 
 
@@ -407,7 +467,7 @@ function updateUI(){
   const bf = bustFaces();
   $('pct').textContent = Math.round(bf.length/6*100) + '%';
   $('odds').classList.toggle('hot', bf.length > 1);
-  $('tracks').innerHTML = NAMES.map((n,i)=>`<li class="${i<rolls.length?'on':(i===rolls.length?'next':'')}">${n}${i<rolls.length?' · '+rolls[i]:''}</li>`).join('');
+  $('tracks').innerHTML = NAMES.map((n,i)=>`<li class="${i<rolls.length?'on':(i===rolls.length?'next':'')}">${n}${i<rolls.length?' · '+VN[i][rolls[i]-2]:''}</li>`).join('');
   $('tracks').classList.toggle('wreck', glitch);
   $('cashBtn').disabled = !(rolls.length && (state === 'idle' || state === 'bust' || state === 'full'));
   $('rollBtn').disabled = state === 'rolling' || state === 'full';
@@ -437,17 +497,17 @@ function land(r){
   } else {
     rolls.push(r);
     if (rolls.length >= MAX){ state = 'full'; setMsg('Eight layers. Nothing left to risk. Seal it.'); }
-    else { state = 'idle'; setMsg(`Rolled ${r}. +${NAMES[rolls.length-1]}. ${rolls.length >= 3 ? 'One more?' : 'Keep going.'}`); }
+    else { state = 'idle'; setMsg(`Rolled ${r}. +${NAMES[rolls.length-1]} (${VN[rolls.length-1][r-2]}). ${rolls.length >= 3 ? 'One more?' : 'Keep going.'}`); }
   }
   updateUI();
 }
 function reset(){
-  rolls = []; glitch = false; state = 'idle'; clearShards();
+  rolls = []; glitch = false; state = 'idle'; clearShards(); newSong();
   body.position.set(0, .5, 0); body.velocity.setZero(); body.angularVelocity.setZero();
   if (lp) lp.frequency.setTargetAtTime(18000, ac.currentTime, .1);
   setMsg('Hold to shake. Let go to throw.'); updateUI();
 }
-const encode = () => 'DYCE-' + (glitch ? 'X' : '') + rolls.join('');
+const encode = () => 'DYCE-' + (glitch ? 'X' : '') + 'ABCDEF'[keyI] + 'MNOP'[progI] + rolls.join('');
 function cash(){
   $('code').textContent = encode();
   $('sealT').textContent = glitch ? 'Sealed the wreck.' : `Sealed at ${rolls.length}.`;
@@ -455,10 +515,11 @@ function cash(){
   try { history.replaceState(null, '', '#' + encode()); } catch(e){}
 }
 function openCode(c){
-  const m = /^DYCE-(X?)([2-6]{1,8})$/i.exec((c || '').trim().toUpperCase());
-  if (!m){ setMsg('That code did not open. It looks like DYCE-35264.'); return false; }
+  const m = /^DYCE-(X?)([A-F][M-P])?([2-6]{1,8})$/i.exec((c || '').trim().toUpperCase());
+  if (!m){ setMsg('That code did not open. It looks like DYCE-AM35264.'); return false; }
   initAudio(); clearShards();
-  rolls = m[2].split('').map(Number); glitch = !!m[1];
+  setSong(m[2] ? 'ABCDEF'.indexOf(m[2][0]) : 0, m[2] ? 'MNOP'.indexOf(m[2][1]) : 0);   // old codes play in D minor
+  rolls = m[3].split('').map(Number); glitch = !!m[1];
   state = glitch ? 'bust' : (rolls.length >= MAX ? 'full' : 'idle');
   if (glitch) die.visible = false;
   lp.frequency.value = glitch ? 900 : 18000;
